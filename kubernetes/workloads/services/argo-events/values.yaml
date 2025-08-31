@@ -1,0 +1,40 @@
+crds:
+  keep: false
+
+controller:
+  replicas: 2
+  pdb:
+    enabled: true
+  metrics:
+    enabled: false
+    serviceMonitor:
+      enabled: true
+  # resources:
+  #  limits:
+  #    cpu: 500m
+  #    memory: 512Mi
+  #  requests:
+  #    cpu: 250m
+  #    memory: 256Mi
+
+webhook:
+  enabled: false
+  replicas: 2
+  pdb:
+    enabled: true
+  # resources:
+  #  limits:
+  #    cpu: 500m
+  #    memory: 512Mi
+  #  requests:
+  #    cpu: 250m
+  #    memory: 256Mi
+
+extraObjects:
+  - apiVersion: argoproj.io/v1alpha1
+    kind: EventBus
+    metadata:
+      name: default
+    spec:
+      nats:
+        native: {}

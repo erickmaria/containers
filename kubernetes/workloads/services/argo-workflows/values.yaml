@@ -1,0 +1,43 @@
+
+server:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+  pdb:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    hosts:
+      - argo-workflows.127.0.0.1.nip.io
+  livenessProbe:
+    enabled: true
+  authModes:
+    - server
+
+controller:
+  replicas: 2
+  pdb:
+    enabled: true
+    minAvailable: 1
+  workflowNamespaces:
+    - argo-workflows
+    - argo-events
+  serviceMonitor:
+    enabled: false
+  metricsConfig:
+    enabled: false
+  telemetryConfig:
+    enabled: false
+
+crds:
+  keep: false
+
+workflow:
+  serviceAccount:
+    create: true
+  rbac:
+    create: true 
+
+# https://github.com/argoproj/argo-helm/blob/main/charts/argo-workflows/ci/enable-artifact-repo-values.yaml
+# https://github.com/argoproj/argo-helm/blob/main/charts/argo-workflows/ci/enable-artifact-repo-ref.yaml

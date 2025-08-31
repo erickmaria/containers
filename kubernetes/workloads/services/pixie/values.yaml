@@ -1,0 +1,3 @@
+deployKey: "cluster-main-01"
+pemMemoryLimit: 1Gi
+devCloudNamespace: plc

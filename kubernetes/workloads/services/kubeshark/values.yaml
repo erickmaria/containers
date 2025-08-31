@@ -1,0 +1,6 @@
+tap:
+  ingress:
+    enabled: true
+    host: kubeshark.127.0.0.1.nip.io
+  auth:
+    enabled: false

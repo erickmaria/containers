@@ -1,0 +1,327 @@
+volumes:
+  prometheus: {}
+  grafana: {}
+  tempo: {}
+  loki: {}
+  prometheus-docker-sd: {}
+  promtail-positions: {}
+
+networks:
+  proxy:
+    name: proxy
+    external: true
+  monitoring:
+    name: monitoring
+    external: true
+  services:
+    name: services
+    external: true
+
+services:
+  traefik:
+    image: "traefik:v3.3"
+    container_name: "traefik"
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      
+      # define basic auth middleware for dashboard
+      - "traefik.http.middlewares.traefik-auth.basicauth.removeheader=true"
+      - "traefik.http.middlewares.traefik-auth.basicauth.users=admin:$$2y$$05$$Effu9GfL/DHsipqyzIMhG.WzZWQ6XQKX81w1Y2oMLYbkVMnzc.92S" # CHANGE PASSWORD!! (user: admin / pwd: admin)
+      # how to set a real password:
+      # sudo apt-get install apache2-utils
+      # htpasswd -Bnb username password | sed -e s/\\$/\\$\\$/g
+
+      # define traefik dashboard router and service
+      - "traefik.http.routers.traefik.rule=Host(`traefik.localhost`)"
+      - "traefik.http.routers.traefik.service=api@internal"
+      - "traefik.http.routers.traefik.entrypoints=websecure"
+      - "traefik.http.services.traefik.loadbalancer.server.port=8080"
+      # - "traefik.http.routers.traefik.middlewares=traefik-auth, secHeaders@file, autodetectContenttype@file"
+      # - "traefik.http.routers.traefik.tls.certresolver=letsencrypt"
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - proxy
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - "./configs/traefik/traefik.yaml:/etc/traefik/traefik.yaml:ro" # static traefik configuration
+      - ./configs/traefik/dynamic.yaml:/etc/traefik/dynamic.yaml:ro   # dynamic traefik configuration
+      - ./configs/traefik/acme.json:/etc/traefik/acme.json            # TLS certificate storage
+  
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.9.1
+    container_name: node-exporter
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.node-exporter.rule=Host(`node-exporter.localhost`)"
+      - "traefik.http.routers.node-exporter.entrypoints=websecure"
+      - "traefik.http.services.node-exporter.loadbalancer.server.port=9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+      - /:/host:ro,rslave
+    command: 
+      - '--path.rootfs=/host'
+      - '--path.procfs=/host/proc' 
+      - '--path.sysfs=/host/sys'
+      - --collector.filesystem.ignored-mount-points
+      - "^/(sys|proc|dev|host|etc|rootfs/var/lib/docker/containers|rootfs/var/lib/docker/overlay2|rootfs/run/docker/netns|rootfs/var/lib/docker/aufs)($$|/)"
+    # ports:
+    #   - 9100:9100
+    networks:
+      - proxy
+      - monitoring
+    restart: always
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.47.2
+    container_name: cadvisor
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.cadvisor.rule=Host(`cadvisor.localhost`)"
+      - "traefik.http.routers.cadvisor.entrypoints=websecure"
+      - "traefik.http.services.cadvisor.loadbalancer.server.port=8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:rw
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    command:
+      - --store_container_labels=false
+    # ports:
+    #   - 8080:8080
+    devices:
+      - /dev/kmsg:/dev/kmsg
+    networks:
+      - proxy
+      - monitoring
+    restart: always
+    privileged: true
+
+  prometheus:
+    image: prom/prometheus:v2.36.2
+    container_name: prometheus
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.prometheus.rule=Host(`prometheus.localhost`)"
+      - "traefik.http.routers.prometheus.entrypoints=websecure"
+      - "traefik.http.services.prometheus.loadbalancer.server.port=9090"
+    volumes:
+      - prometheus:/prometheus
+      - ./configs/prometheus/:/etc/prometheus/
+      - /var/run/docker.sock:/var/run/docker.sock
+      - prometheus-docker-sd:/prometheus-docker-sd:ro
+    command:
+      - '--config.file=/etc/prometheus/config.yaml'
+      # - '--web.config.file=/etc/prometheus/web.yaml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--enable-feature=expand-external-labels'
+    # ports:
+    #   - 9090:9090
+    depends_on:
+      - cadvisor
+      - node-exporter
+    env_file:
+      - ./configs/.env
+    networks:
+      - proxy
+      - monitoring
+      - services
+    restart: always
+
+  prometheus-docker-sd:
+    image: "stucky/prometheus-docker-sd:latest"
+    container_name: prometheus-docker-sd
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - prometheus-docker-sd:/prometheus-docker-sd:rw
+  
+  # # https://grafana.com/docs/loki/latest/send-data/docker-driver/configuration/
+  loki:
+    image: grafana/loki:3.4.2
+    container_name: loki
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.loki.rule=Host(`loki.localhost`)"
+      - "traefik.http.routers.loki.entrypoints=websecure"
+      - "traefik.http.services.loki.loadbalancer.server.port=3100"
+    # ports:
+    #   - 3100:3100
+    command: 
+     - -config.file=/etc/loki/config.yaml
+    volumes:
+      - loki:/loki
+      - ./configs/loki/:/etc/loki/
+    networks:
+      - proxy
+      - monitoring
+      # - services
+    restart: always
+
+  # # DEPRECATED
+  # # https://grafana.com/docs/loki/latest/send-data/promtail/
+  # promtail:
+  #   image: grafana/promtail:3.3.2
+  #   container_name: promtail
+  #   ports:
+  #     - "9080:9080"
+  #   volumes:
+  #     - /var/log:/var/log:ro
+  #     - /var/lib/docker/containers:/var/lib/docker/containers:ro
+  #     - ./configs/promtail/:/etc/promtail
+  #     - /var/run/docker.sock:/var/run/docker.sock:ro
+  #     - promtail-positions:/tmp/positions
+  #   command: -config.file=/etc/promtail/config.yaml -config.expand-env=true
+  #   networks:
+  #     - monitoring
+  #   depends_on:
+  #     - loki
+  #   env_file:
+  #     - ./configs/.env
+  #   restart: always
+
+  # https://grafana.com/docs/alloy/latest/set-up/migrate/from-promtail/
+  # https://github.com/grafana/intro-to-mltp/tree/main
+  alloy:
+    image: grafana/alloy:v1.6.1
+    container_name: alloy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.alloy.rule=Host(`alloy.localhost`)"
+      - "traefik.http.routers.alloy.entrypoints=websecure"
+      - "traefik.http.services.alloy.loadbalancer.server.port=12345"
+    restart: on-failure
+    ports:
+      - "12345:12345" # alloy
+      # - "12348:12348"
+      # - "6832:6832"
+      # - "55679:55679"
+      # - "4317:4317"
+      # - "4318:4318"
+    networks:
+      - proxy
+      - monitoring
+    env_file:
+      - ./configs/.env
+    volumes:
+      # - /var/log:/var/log:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - "./configs/alloy/config.alloy:/etc/alloy/config.alloy"
+      - "./configs/alloy/endpoints.json:/etc/alloy/endpoints.json"
+    command: 
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --stability.level=experimental # Enable all functionality
+
+  tempo:
+    image: grafana/tempo:2.7.2
+    container_name: tempo
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.tempo.rule=Host(`tempo.localhost`)"
+      - "traefik.http.routers.tempo.entrypoints=websecure"
+      - "traefik.http.services.tempo.loadbalancer.server.port=3200"
+    command: [ "-config.file=/etc/tempo/tempo.yaml" ]
+    volumes:
+      - ./configs/tempo:/etc/tempo
+      - tempo:/var/tempo
+    # ports:
+    #   - "3200:3200" # tempo
+    networks:
+      - proxy
+      - monitoring
+  
+  otel-collector:
+    image: otel/opentelemetry-collector:0.121.0
+    container_name: otel-collector
+    labels:
+      - "traefik.enable=true"
+      # HTTP
+      - "traefik.http.routers.otelcol-http.rule=Host(`otelcol-http.localhost`)"
+      - "traefik.http.routers.otelcol-http.entrypoints=websecure"
+      - "traefik.http.routers.otelcol-http.service=otelcol-http"
+      - "traefik.http.services.otelcol-http.loadbalancer.server.port=4318"
+      - "traefik.http.services.otelcol-http.loadbalancer.server.scheme=https"
+
+      # GRPC 
+      - "traefik.http.routers.otelcol-grpc.rule=Host(`otelcol-grpc.localhost`)"
+      - "traefik.http.routers.otelcol-grpc.entrypoints=websecure"
+      - "traefik.http.routers.otelcol-grpc.service=otelcol-grpc"
+      - "traefik.http.services.otelcol-grpc.loadbalancer.server.scheme=h2c"
+      - "traefik.http.services.otelcol-grpc.loadbalancer.server.port=4317"
+    command: [ "--config=/etc/otel-collector/otel-collector.yaml" ]
+    environment:
+      OTEL_LOG_LEVEL: debug
+    volumes:
+      - ./configs/otel-collector:/etc/otel-collector
+    # ports:
+    #   - "4318:4318" # otlp http
+    #   - "4317:4317" # otlp grpc
+    networks:
+      - proxy
+      - monitoring
+      - services
+
+  grafana:
+    image: grafana/grafana:11.5.0
+    container_name: grafana
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.grafana.rule=Host(`grafana.localhost`)"
+      - "traefik.http.routers.grafana.entrypoints=websecure"
+      - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+    environment:
+      - GF_PATHS_PROVISIONING=/etc/grafana/provisioning
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_RENDERING_SERVER_URL=http://grafana-image-renderer:8081/render
+      - GF_RENDERING_CALLBACK_URL=http://grafana:3000/
+      - GF_LOG_FILTERS=rendering:debug
+    volumes:
+      - grafana:/var/lib/grafana
+      - ./configs/grafana/dashboard.yaml:/etc/grafana/provisioning/dashboards/main.yaml
+      - ./configs/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml
+      - ./configs/grafana/dashboards/:/var/lib/grafana/dashboards
+    # ports:
+    #   - "3000:3000"
+    networks:
+      - proxy
+      - monitoring
+    depends_on:
+      - loki
+      - prometheus
+    restart: always
+  grafana-image-renderer:
+    container_name: grafana-image-renderer
+    image: grafana/grafana-image-renderer:3.12.3
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.grafana-image-renderer.rule=Host(`grafana-image-renderer.localhost`)"
+      - "traefik.http.routers.grafana-image-renderer.entrypoints=websecure"
+      - "traefik.http.services.grafana-image-renderer.loadbalancer.server.port=8081"
+    environment:
+      - BROWSER_TZ=America/Sao_Paulo
+      - ENABLE_METRICS=true
+      # - RENDERING_TRACING_URL="http://localhost:4318/v1/traces"
+      - RENDERING_MODE=clustered
+      - RENDERING_CLUSTERING_MODE=browser
+      - RENDERING_CLUSTERING_MAX_CONCURRENCY=5
+      - RENDERING_CLUSTERING_TIMEOUT=30
+      - RENDERING_ARGS=--no-sandbox,--disable-setuid-sandbox,--disable-dev-shm-usage,--disable-accelerated-2d-canvas,--disable-gpu,--window-size=1280x758
+    networks:
+      - proxy
+      - monitoring
+    depends_on:
+      - grafana
+    # ports:
+    #   - 8081
+

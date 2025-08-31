@@ -1,0 +1,117 @@
+repositories:
+  - name: cilium
+    url: https://helm.cilium.io
+  - name: argo
+    url: https://argoproj.github.io/argo-helm
+  - name: ingress-nginx
+    url: https://kubernetes.github.io/ingress-nginx
+  - name: prometheus-community
+    url: https://prometheus-community.github.io/helm-charts
+  - name: metallb
+    url: https://metallb.github.io/metallb
+  - name: rancher-latest
+    url: https://releases.rancher.com/server-charts/latest
+  # - name: pixie-operator
+  #   url: https://artifacts.px.dev/helm_charts/operator
+  # - name: kubeshark
+  #   url: https://helm.kubeshark.co
+  # - name: deliveryhero
+  #   url: https://charts.deliveryhero.io/
+
+apiVersions:
+  - monitoring.coreos.com/v1
+
+releases:
+  - name: cilium
+    namespace: kube-system
+    chart: cilium/cilium
+    values: 
+      - cilium/values.yaml.gotmpl
+    version: 1.17.6
+
+  # - name: tetragon
+  #   namespace: kube-system
+  #   chart: cilium/tetragon
+  #   values: 
+  #     - tetragon/values.yaml
+  #   version: 1.4.1
+
+  - name: metallb
+    namespace: metallb-system
+    chart: metallb/metallb
+    values: 
+      - metallb/values.yaml
+    version: 0.15.2
+
+  - name: metallb-manifests
+    namespace: metallb-system
+    chart: ../../charts/extra-manifests
+    values:
+      - metallb/manifests/values.yaml.gotmpl
+  
+  - name: nginx-controller
+    namespace: nginx-controller
+    chart: ingress-nginx/ingress-nginx
+    values: 
+      - nginx-controller/values.yaml
+    version: 4.13.0
+
+  - name: prometheus-stack
+    namespace: monitoring
+    chart: prometheus-community/kube-prometheus-stack
+    values: 
+      - kube-prometheus-stack/values.yaml.gotmpl
+    version: 75.15.0
+
+  - name: rancher
+    namespace: cattle-system
+    chart: rancher-latest/rancher
+    values: 
+      - rancher/values.yaml.gotmpl
+    version: 2.11.3
+
+  # Disabled: remove it?
+  # - name: prometheus-operator-crds
+  #   namespace: monitoring
+  #   chart: prometheus-community/prometheus-operator-crds
+  #   version: 22.0.1
+  
+  # Disabled: KIND LIMITATION
+  # - name: node-problem-detector
+  #   namespace: kube-system
+  #   chart: deliveryhero/node-problem-detector
+  #   values: 
+  #     - node-problem-detector/values.yaml
+  #   version: 2.3.14
+
+  # Disabled: NEED LOGIN
+  # - name: kubeshark
+  #   namespace: kubeshark
+  #   chart: kubeshark/kubeshark
+  #   values: 
+  #     - kubeshark/values.yaml
+  #   version: 52.7.8
+
+  # Disabled: NEED DEPLOY KEY
+  # - name: pixie
+  #   namespace: pl
+  #   chart: pixie-operator/pixie-operator-chart
+  #   values: 
+  #     - pixie/values.yaml
+  #   version: 0.1.7
+  
+  # Disabled: not using
+  # - name: argo-workflows
+  #   namespace: argo-workflows
+  #   chart: argo/argo-workflows
+  #   values: 
+  #     - argo-workflows/values.yaml
+  #   version: 0.45.12
+
+  # Disabled: not using
+  # - name: argo-events
+  #   namespace: argo-events
+  #   chart: argo/argo-events
+  #   values: 
+  #     - argo-events/values.yaml
+  #   version: 2.4.15

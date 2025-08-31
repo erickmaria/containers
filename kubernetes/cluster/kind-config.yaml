@@ -1,0 +1,33 @@
+# Use `kind create cluster --config=kind-config.yaml` command to create the cluster
+---
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+# name: cluster-main-01
+networking:
+  disableDefaultCNI: true # do not install kindnet
+  kubeProxyMode: none # do not run kube-proxy
+nodes:
+  - role: control-plane
+    # TO USE NGINX INGRESS CONTROLLER WITH nodeSelector and tolerations
+    # kubeadmConfigPatches:
+    #   - |
+    #     kind: InitConfiguration
+    #     nodeRegistration:
+    #       kubeletExtraArgs:
+    #         node-labels: "ingress-ready=true"
+    extraMounts:
+      - hostPath: /proc
+        containerPath: /procHost
+    # TO USE NGINX INGRESS CONTROLLER WITH NODEPORT TYPE SERVICE, PORTS 80 AND 443 MUST BE OPEN
+    # extraPortMappings:
+    #   - containerPort: 80
+    #     hostPort: 80
+    #     listenAddress: 0.0.0.0
+    #     protocol: TCP
+    #   - containerPort: 443
+    #     hostPort: 443
+    #     listenAddress: 0.0.0.0
+    #     protocol: TCP
+  - role: worker
+  - role: worker
+  - role: worker

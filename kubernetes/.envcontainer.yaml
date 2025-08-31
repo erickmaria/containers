@@ -1,0 +1,164 @@
+project:
+  name: Containers
+  version: 0.0.1
+  description: Create a environment for Containers.
+container:
+  always-update: false
+  auto-stop: false
+  build: |
+    FROM ubuntu:22.04
+
+    ENV TZ=America/Sao_Paulo
+
+    RUN apt-get update && \
+        apt-get install \
+        build-essential \
+        openssh-server \
+        bash-completion \
+        # bsdmainutils \
+        python3-pip \
+        iputils-ping \
+        pkg-config \
+        iptables \
+        dnsutils \
+        uidmap \
+        telnet \
+        mandoc \
+        groff \
+        unzip \
+        nano \
+        curl \
+        wget \  
+        git \
+        vim \
+        jq \
+        sudo -y && \
+        mkdir /var/run/sshd
+
+    # RUM DEBIAN_FRONTEND=noninteractive apt-get install -y tzdata
+    RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tzdata
+
+    # INSTALL KUBECTX
+    RUN wget https://github.com/ahmetb/kubectx/releases/download/v0.9.4/kubectx_v0.9.4_linux_x86_64.tar.gz && \
+        tar -xvf kubectx_v0.9.4_linux_x86_64.tar.gz && \
+        rm -f LICENSE kubectx_v0.9.4_linux_x86_64.tar.gz && \
+        chmod +x kubectx && \
+        mv kubectx /usr/local/bin
+
+    # INSTALL KUBENS
+    RUN wget https://github.com/ahmetb/kubectx/releases/download/v0.9.4/kubens_v0.9.4_linux_x86_64.tar.gz && \
+        tar -xvf kubens_v0.9.4_linux_x86_64.tar.gz && \
+        rm -f LICENSE kubens_v0.9.4_linux_x86_64.tar.gz && \
+        chmod +x kubens && \
+        mv kubens /usr/local/bin
+
+    # INSTALL KUBECTL
+    RUN curl -LO https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl && \
+        chmod +x kubectl && \
+        mv kubectl /usr/local/bin
+
+    # INSTALL HELM
+    RUN curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash 
+
+    # INSTALL STARSHIP
+    RUN curl -sS https://starship.rs/install.sh > install.sh && \
+        sh install.sh -y && \
+        echo 'eval "$(starship init bash)"' >> ~/.bashrc && \
+        mkdir -p ~/.config && touch ~/.config/starship.toml && \
+        echo '\
+        add_newline = false\
+        ' > ~/.config/starship.toml && \
+        rm -f install.sh
+
+    # ADD USER
+    RUN groupadd -g 1001 envcontainer  && \
+        useradd -ms /bin/bash -u 1001 -g envcontainer envcontainer && \
+        echo 'envcontainer:envcontainer' | chpasswd && \
+        echo "envcontainer ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+    USER envcontainer
+
+    # INSTALL FZf
+    RUN git clone --depth 1 https://github.com/junegunn/fzf.git ~/.fzf && \
+        ~/.fzf/install
+
+    # INSTALL KREW AND (stern)
+    RUN set -x; cd "$(mktemp -d)" && \
+        OS="$(uname | tr '[:upper:]' '[:lower:]')" && \
+        ARCH="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/\(arm\)\(64\)\?.*/\1\2/' -e 's/aarch64$/arm64/')" && \
+        KREW="krew-${OS}_${ARCH}" && \
+        curl -fsSLO "https://github.com/kubernetes-sigs/krew/releases/latest/download/${KREW}.tar.gz" && \
+        tar zxvf "${KREW}.tar.gz" && \
+        ./"${KREW}" install krew && \
+        export PATH="${KREW_ROOT:-$HOME/.krew}/bin:$PATH" && \
+        kubectl krew install stern
+
+    # COMPLETION KUBECTX KUBENS
+    RUN git clone https://github.com/ahmetb/kubectx.git ~/.kubectx && \
+        COMPDIR=$(pkg-config --variable=completionsdir bash-completion) && \
+        sudo ln -sf ~/.kubectx/completion/kubens.bash $COMPDIR/kubens && \
+        sudo ln -sf ~/.kubectx/completion/kubectx.bash $COMPDIR/kubectx
+
+    # COMPLETION KUBECTL
+    RUN echo 'source <(kubectl completion bash)' >> ~/.bashrc && \
+        echo 'complete -F __start_kubectl k' >> ~/.bashrc
+
+    # ADD KUBECTL KUBECTX KUBENS ALIAS TO .bashrc
+    RUN echo '\nalias k="/usr/local/bin/kubectl"\nalias ctx="/usr/local/bin/kubectx"\nalias ns="/usr/local/bin/kubens"' >> ~/.bashrc
+
+    # ADD TFSWITCH PIP, GOLANG, KREW to .bashrc
+    RUN echo 'export PATH=$PATH:/usr/local/go/bin:$HOME/.local/bin:$HOME/.krew/bin:$HOME/bin' >> ~/.bashrc
+
+    # ADD STARSHIP TO NON ROOT USER
+    RUN echo 'eval "$(starship init bash)"' >> ~/.bashrc && \
+        mkdir -p ~/.config && touch ~/.config/starship.toml && \
+        echo '\
+        add_newline = false\
+        ' > ~/.config/starship.toml
+
+    RUN git config --global user.email "erick.rodrigues@anota.ai" && \
+        git config --global user.name "Erick Rodrigues"
+
+    RUN mkdir -p /home/envcontainer/.vscode-server
+    
+    # INSTALL DOCKER
+    RUN curl -fsSL https://get.docker.com | sudo sh 
+
+    # # INSTALL DOCKER - Manage Docker as a non-root user
+    # RUN sudo groupadd docker &> /dev/null
+    # RUN sudo usermod -aG docker envcontainer
+
+    # INSTALL KIND
+    RUN sudo curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64 && \
+        sudo chmod +x ./kind && \
+        sudo mv ./kind /usr/local/bin/kind
+
+    # INSTALL KUSTOMIZE
+    RUN curl -s "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | sudo bash && \
+        sudo mv kustomize /usr/local/bin
+    
+    # INSTALL HELMFILE
+    RUN sudo wget https://github.com/helmfile/helmfile/releases/download/v0.171.0/helmfile_0.171.0_linux_amd64.tar.gz && \
+        sudo tar -xvf helmfile_0.171.0_linux_amd64.tar.gz && \
+        sudo mv helmfile /usr/local/bin && \
+        sudo rm -rf helmfile_0.171.0_linux_amd64.tar.gz LICENSE README-zh_CN.md README.md
+    
+    # INSTALL GOLANG
+    RUN sudo wget -q https://go.dev/dl/go1.23.5.linux-amd64.tar.gz && \
+        sudo tar -C /usr/local -xzf go1.23.5.linux-amd64.tar.gz && \
+        sudo rm -f go1.23.5.linux-amd64.tar.gz
+
+    # Start SSH server
+    CMD ["sudo", "/usr/sbin/sshd", "-D"]
+mounts:
+  - /home/erickmariarodriguesdasilva/Projects/Assistant/containers/kubernetes/.envcontainer/.kube:/home/envcontainer/.kube:bind
+  - /home/erickmariarodriguesdasilva/Projects/Assistant/containers/kubernetes/.envcontainer/.vscode-server:/home/envcontainer/.vscode-server:bind
+  - /var/run/docker.sock:/var/run/docker.sock:bind
+
+
+# Dynamically in the entrypoint script:
+# ```
+# DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)
+# groupadd -for -g $DOCKER_GID docker
+# usermod -aG docker myuser
+# exec gosu myuser "$@"
+# ```

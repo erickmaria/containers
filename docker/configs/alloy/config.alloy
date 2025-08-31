@@ -1,0 +1,60 @@
+///////////////////////////////////////////////////////////////////////////////
+// Configuration file
+local.file "endpoints" {
+  // The endpoints file is used to define the endpoints, credentials and options
+  // for the Alloy export to.
+  filename = "/etc/alloy/endpoints.json"
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Logging
+
+discovery.docker "docker" {
+  host = "unix:///var/run/docker.sock"
+}
+
+loki.relabel "docker" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "logstream"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_logging_jobname"]
+    target_label  = "job"
+  }
+}
+
+loki.source.docker "docker" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.docker.docker.targets
+  // labels     = {"app" = "docker"}
+  forward_to = [loki.write.loki.receiver]
+  relabel_rules = loki.relabel.docker.rules
+}
+
+loki.write "loki" {
+	endpoint {
+    // Output the Loki log to the local Loki instance.
+		url = json_path(local.file.endpoints.content, ".logs.url")[0]
+       // The basic auth credentials for the Loki instance.
+      basic_auth {
+        username = json_path(local.file.endpoints.content, ".logs.basicAuth.username")[0]
+        password = json_path(local.file.endpoints.content, ".logs.basicAuth.password")[0]
+      }
+	}
+
+  // external_labels = {
+  //   app = sys.env("APP_NAME"),
+  //   node_name = sys.env("NODE_NAME"),
+  //   region = sys.env("NODE_REGION"),
+  //   environment = sys.env("ENVIRONMENT"),
+  // }
+}

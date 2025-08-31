@@ -1,0 +1,9 @@
+
+replicas: 1
+ingress:
+  enabled: true
+  ingressClassName: nginx
+  hosts:
+    - rancher.{{ exec "./../../../scripts/get-ingress-lb-ip.sh" (list) }}.nip.io
+
+tls: none
